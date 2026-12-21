@@ -9,8 +9,11 @@ from __future__ import annotations
 import pytest
 
 from mcp_fiscal_brasil.agentic.reforma import (
+    CBS_PADRAO_2027_2028_PCT,
     CBS_REFERENCIA_PCT,
     IBS_REFERENCIA_PCT,
+    IBS_TESTE_2027_2028_PCT,
+    MESES_PIS_COFINS_2027,
     SimulacaoReformaResult,
     simular_transicao_reforma_tributaria,
 )
@@ -138,7 +141,16 @@ def test_2026_carga_antiga_inclui_pis_cofins_e_icms(faturamento_medio: float) ->
 # ---------------------------------------------------------------------------
 
 
-def test_2027_carga_nova_igual_cbs_referencia(faturamento_medio: float) -> None:
+def test_constantes_cbs_2027_resolucao_senado() -> None:
+    """Res. Senado 61/2026: referencia 10,5%, padrao 10,4% (+ IBS 0,1%)."""
+    assert CBS_REFERENCIA_PCT == 10.5
+    assert CBS_PADRAO_2027_2028_PCT == 10.4
+    assert IBS_TESTE_2027_2028_PCT == 0.1
+    assert MESES_PIS_COFINS_2027 == 2
+
+
+def test_2027_carga_nova_so_de_marco_a_dezembro(faturamento_medio: float) -> None:
+    """Acordo no STF: CBS/IBS so a partir de 01/03/2027 (10 meses)."""
     resultado = simular_transicao_reforma_tributaria(
         faturamento_anual=faturamento_medio,
         setor="indústria",
@@ -146,31 +158,45 @@ def test_2027_carga_nova_igual_cbs_referencia(faturamento_medio: float) -> None:
         aliquota_icms_atual=12.0,
     )
     ano_2027 = next(r for r in resultado.resultados_por_ano if r.ano == 2027)
-    assert abs(ano_2027.carga_regime_novo_pct - CBS_REFERENCIA_PCT) < 0.01
+    esperado = (CBS_PADRAO_2027_2028_PCT + IBS_TESTE_2027_2028_PCT) * 10 / 12
+    assert abs(ano_2027.carga_regime_novo_pct - esperado) < 0.01
 
 
-def test_2027_carga_antiga_apenas_icms(faturamento_medio: float) -> None:
-    """Em 2027, PIS/COFINS e extinto pela CBS; carga antiga so tem ICMS."""
+def test_2027_carga_antiga_icms_mais_dois_meses_de_pis_cofins(faturamento_medio: float) -> None:
+    """Em 2027, jan e fev ainda tem PIS/COFINS; ICMS integral o ano todo."""
     resultado = simular_transicao_reforma_tributaria(
         faturamento_anual=faturamento_medio,
         setor="comércio",
         regime_atual="Lucro Presumido",
         aliquota_icms_atual=18.0,
+        aliquota_pis_cofins=3.65,
     )
     ano_2027 = next(r for r in resultado.resultados_por_ano if r.ano == 2027)
-    assert abs(ano_2027.carga_regime_atual_pct - 18.0) < 0.01
+    assert abs(ano_2027.carga_regime_atual_pct - (18.0 + 3.65 * 2 / 12)) < 0.01
 
 
-def test_2028_igual_a_2027(faturamento_medio: float) -> None:
+def test_2028_cbs_padrao_mais_ibs_ano_todo(faturamento_medio: float) -> None:
     resultado = simular_transicao_reforma_tributaria(
         faturamento_anual=faturamento_medio,
         setor="comércio",
         regime_atual="Lucro Presumido",
         aliquota_icms_atual=12.0,
     )
-    ano_2027 = next(r for r in resultado.resultados_por_ano if r.ano == 2027)
     ano_2028 = next(r for r in resultado.resultados_por_ano if r.ano == 2028)
-    assert ano_2027.carga_total_pct == ano_2028.carga_total_pct
+    assert abs(ano_2028.carga_regime_atual_pct - 12.0) < 0.01
+    assert abs(ano_2028.carga_regime_novo_pct - 10.5) < 0.01
+
+
+def test_avisos_citam_adiamento_e_resolucao(faturamento_medio: float) -> None:
+    resultado = simular_transicao_reforma_tributaria(
+        faturamento_anual=faturamento_medio,
+        setor="comércio",
+        regime_atual="Lucro Presumido",
+    )
+    texto = " ".join(resultado.avisos + resultado.premissas)
+    assert "01/03/2027" in texto
+    assert "61/2026" in texto
+    assert "8,8" not in texto and "8.8" not in texto
 
 
 # ---------------------------------------------------------------------------
