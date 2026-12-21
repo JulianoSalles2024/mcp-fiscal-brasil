@@ -4,11 +4,15 @@ Estima o impacto financeiro ano a ano (2026-2033) da substituicao gradual
 dos tributos atuais (PIS/COFINS, ICMS, ISS) pelos novos (CBS e IBS).
 
 AVISOS LEGAIS:
-- As aliquotas plenas do IBS (~17,7%) e CBS (~8,8%) sao estimativas de
-  referencia; nao foram fixadas definitivamente em lei ate a publicacao
-  desta versao. Os valores serao definidos pelo CGIBS e Senado Federal.
-- Empresas do Simples Nacional e MEI entram no novo sistema somente a
-  partir de 2027, com regras especificas ainda em regulamentacao.
+- CBS de 2027: aliquota de referencia 10,5% e padrao 10,4% (Resolucao do
+  Senado 61/2026), com IBS de 0,1% em 2027 e 2028. As aliquotas de 2028 em
+  diante e o IBS pleno (~18,7%, estimativa da Resolucao CGIBS 14/2026) ainda
+  nao foram fixados.
+- Acordo homologado pelo STF em 21/12/2026 (ADIs 8.053 e 8.071): CBS, IBS e
+  Imposto Seletivo so comecam em 01/03/2027; jan e fev/2027 seguem com
+  PIS/COFINS (pendente de referendo do Plenario).
+- Empresas do Simples Nacional e MEI recolhem IBS/CBS no DAS a partir de
+  2027 (ou pelo regime regular, por opcao).
 - Creditos de IBS/CBS (nao-cumulatividade) nao sao modelados nesta v1.
 - ICMS varia por estado; o valor usado e o informado pelo usuario.
 - Setores com reducao de aliquota (saude, educacao, cesta basica) possuem
@@ -17,6 +21,8 @@ AVISOS LEGAIS:
 Fontes consultadas para o cronograma:
 - LC 214/2025 (arts. 6, 7, 337, 343, 346)
   https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm
+- Resolucao do Senado 61/2026 (CBS 2027) e acordo nas ADIs 8.053/8.071 (STF,
+  21/12/2026). Verificado em 21/12/2026.
 - SimTax - Transicao ICMS/IBS 2029-2032
   https://simtax.com.br/transicao-do-icms-para-o-ibs-como-funcionara-a-troca-de-carga-entre-2029-e-2032/
 - Cronograma Trad & Cavalcanti
@@ -34,19 +40,28 @@ from pydantic import BaseModel, Field
 # ---------------------------------------------------------------------------
 # 2026: CBS 0,9% + IBS 0,1% - fase de teste (compensavel com PIS/COFINS,
 #        impacto liquido ~zero para o contribuinte)
-# 2027: CBS plena substitui PIS/COFINS; IPI reduzido (exceto ZFM);
+# 2027: jan-fev com PIS/COFINS (acordo no STF); a partir de 01/03 CBS padrao
+#        10,4% + IBS 0,1% (Res. Senado 61/2026); IPI zerado (exceto ZFM);
 #        IBS: sem efeito sobre ICMS/ISS em 2027-2028 (reducao comeca em 2029)
-# 2028: igual 2027 (sem mudanca adicional no ICMS/ISS)
+# 2028: CBS 10,4% + IBS 0,1% o ano todo (estimativa: referencia de 2028 ainda
+#        nao fixada pelo Senado)
 # 2029: IBS sobe para 10% da aliquota plena; ICMS/ISS reduzem para 90%
 # 2030: IBS 20%; ICMS/ISS 80%
 # 2031: IBS 30%; ICMS/ISS 70%
 # 2032: IBS 40%; ICMS/ISS 60%
 # 2033: IBS 100%; ICMS/ISS extintos
 
-# Aliquotas de referencia CBS e IBS (ESTIMATIVAS - nao fixadas em lei)
-# Expostas como constantes publicas para uso externo e em testes.
-CBS_REFERENCIA_PCT = 8.8  # substitui PIS/COFINS a partir de 2027
-IBS_REFERENCIA_PCT = 17.7  # substitui ICMS+ISS em 2033 (estimativa)
+# Aliquotas CBS e IBS. Expostas como constantes publicas para uso externo e em testes.
+# CBS: referencia de 2027 fixada pela Resolucao do Senado 61/2026 (10,5%). De 2029 em
+# diante usamos o mesmo valor como estimativa (o Senado fixa ano a ano).
+CBS_REFERENCIA_PCT = 10.5
+# Em 2027 e 2028 a CBS padrao e a referencia menos 0,1 p.p., porque o IBS cobra 0,1%.
+CBS_PADRAO_2027_2028_PCT = 10.4
+IBS_TESTE_2027_2028_PCT = 0.1
+# IBS pleno: ESTIMATIVA da Resolucao CGIBS 14/2026 (18,70 p.p.), nao fixada.
+IBS_REFERENCIA_PCT = 18.7
+# Meses de 2027 que ainda seguem com PIS/COFINS (acordo homologado no STF em 21/12/2026).
+MESES_PIS_COFINS_2027 = 2
 
 # Aliases privados mantidos para compatibilidade interna
 _CBS_REFERENCIA_PCT = CBS_REFERENCIA_PCT
@@ -198,17 +213,19 @@ def _nota_para_ano(ano: int, regime_atual: str) -> str:
             "Impacto liquido adicional proximo de zero para a maioria dos contribuintes."
         ),
         2027: (
-            "CBS plena substitui PIS e COFINS. IPI zerado (exceto ZFM). "
-            "ICMS e ISS seguem integrais. "
+            "Jan e fev ainda com PIS e COFINS (acordo homologado no STF em 21/12/2026). "
+            "A partir de 01/03: CBS padrao de 10,4% + IBS de 0,1% (Res. Senado 61/2026), "
+            "IPI zerado (exceto ZFM). ICMS e ISS seguem integrais. "
             + (
-                "Simples Nacional entra no novo sistema com regras proprias (em regulamentacao)."
+                "Simples Nacional: IBS/CBS no DAS (ou regime regular, por opcao), com as "
+                "tabelas da Res. CGSN 196/2026."
                 if regime_atual == "Simples Nacional"
                 else "IBS ainda nao altera ICMS/ISS neste ano."
             )
         ),
         2028: (
-            "Ano de consolidacao da CBS. ICMS e ISS permanecem integrais. "
-            "IBS ainda nao afeta tributos estaduais/municipais."
+            "CBS e IBS de 0,1% o ano todo (estimativa com a aliquota de 2027; a de 2028 "
+            "ainda sera fixada pelo Senado). ICMS e ISS permanecem integrais."
         ),
         2029: (
             "Inicio da reducao do ICMS/ISS: tributos estaduais/municipais recuam "
@@ -241,10 +258,15 @@ def _calcular_ano(
         # IBS 0,1% compensavel. Carga adicional liquida ~zero.
         carga_antiga_pct = pis_cofins_pct + icms_iss_pct
         carga_nova_pct = 0.0  # compensado
-    elif ano in (2027, 2028):
-        # CBS plena substitui PIS/COFINS; ICMS/ISS integrais; IBS ainda nao reduz ICMS/ISS
-        carga_antiga_pct = icms_iss_pct  # PIS/COFINS substituido pela CBS
-        carga_nova_pct = _CBS_REFERENCIA_PCT  # CBS plena
+    elif ano == 2027:
+        # Jan-fev: PIS/COFINS (acordo no STF). Mar-dez: CBS padrao + IBS de teste.
+        # ICMS/ISS integrais no ano todo.
+        meses_novo = 12 - MESES_PIS_COFINS_2027
+        carga_antiga_pct = icms_iss_pct + pis_cofins_pct * MESES_PIS_COFINS_2027 / 12
+        carga_nova_pct = (CBS_PADRAO_2027_2028_PCT + IBS_TESTE_2027_2028_PCT) * meses_novo / 12
+    elif ano == 2028:
+        carga_antiga_pct = icms_iss_pct
+        carga_nova_pct = CBS_PADRAO_2027_2028_PCT + IBS_TESTE_2027_2028_PCT
     else:
         # 2029-2032: ICMS/ISS decresce, IBS cresce proporcionalmente
         # 2033: ICMS/ISS = 0, IBS = 100% da referencia
@@ -288,12 +310,13 @@ def simular_transicao_reforma_tributaria(
 
     Cronograma (LC 214/2025, arts. 337, 343, 346):
     - 2026: fase de teste - CBS 0,9% + IBS 0,1%, compensavel, impacto liquido ~zero.
-    - 2027-2028: CBS plena (ref. ~8,8%) substitui PIS/COFINS; ICMS/ISS integrais.
+    - 2027: jan-fev com PIS/COFINS; mar-dez CBS 10,4% + IBS 0,1%; ICMS/ISS integrais.
+    - 2028: CBS 10,4% + IBS 0,1% (estimativa); ICMS/ISS integrais.
     - 2029: IBS assume 10% da carga de referencia; ICMS/ISS recuam para 90%.
     - 2030: IBS 20%; ICMS/ISS 80%.
     - 2031: IBS 30%; ICMS/ISS 70%.
     - 2032: IBS 40%; ICMS/ISS 60%.
-    - 2033: IBS pleno (ref. ~17,7%); ICMS e ISS extintos.
+    - 2033: IBS pleno (estimativa ~18,7%); ICMS e ISS extintos.
 
     Args:
         faturamento_anual: Receita bruta anual em reais. Deve ser positivo.
@@ -355,23 +378,30 @@ def simular_transicao_reforma_tributaria(
         f"({'informada pelo usuario' if (aliquota_iss_atual if setor == 'serviços' else aliquota_icms_atual) is not None else 'valor padrao assumido - varia por estado/municipio'}).",
         f"Aliquota PIS/COFINS: {pis_cofins_pct:.2f}% "
         f"({'informada pelo usuario' if aliquota_pis_cofins is not None else f'padrao para {regime_atual}'}).",
-        f"CBS de referencia (estimativa): {_CBS_REFERENCIA_PCT}% (substitui PIS/COFINS a partir de 2027).",
-        f"IBS de referencia (estimativa): {_IBS_REFERENCIA_PCT}% (aliquota plena em 2033).",
+        f"CBS 2027: referencia {CBS_REFERENCIA_PCT}% e padrao {CBS_PADRAO_2027_2028_PCT}% "
+        f"(Res. Senado 61/2026), mais IBS de {IBS_TESTE_2027_2028_PCT}% em 2027 e 2028; "
+        f"de 2029 em diante a CBS usa {CBS_REFERENCIA_PCT}% como estimativa.",
+        f"2027: jan e fev ainda com PIS/COFINS (acordo homologado no STF em 21/12/2026); "
+        f"CBS/IBS de 01/03 em diante ({12 - MESES_PIS_COFINS_2027} meses).",
+        f"IBS pleno (estimativa da Res. CGIBS 14/2026): {IBS_REFERENCIA_PCT}% (2033).",
         "Cronograma IBS/ICMS-ISS (LC 214/2025): 10%/90% em 2029, 20%/80% em 2030, 30%/70% em 2031, 40%/60% em 2032, 100%/0% em 2033.",
         "2026: fase de teste com compensacao; impacto liquido adicional assumido como zero.",
     ]
 
     # Avisos obrigatorios
     avisos: list[str] = [
-        "AVISO - Aliquotas plenas: as aliquotas de referencia do IBS (~17,7%) e CBS (~8,8%) "
-        "sao ESTIMATIVAS e ainda nao foram fixadas definitivamente em lei. Serao definidas "
-        "pelo Comite Gestor do IBS (CGIBS) e pelo Senado Federal.",
+        "AVISO - Aliquotas: so a CBS de 2027 esta fixada (referencia 10,5%, padrao 10,4%, "
+        "Res. Senado 61/2026). A CBS de 2028 em diante e o IBS pleno (~18,7%) sao "
+        "ESTIMATIVAS: o Senado fixa a referencia ano a ano.",
+        "AVISO - Adiamento: o acordo homologado pelo STF em 21/12/2026 leva o inicio da "
+        "CBS, do IBS e do Imposto Seletivo para 01/03/2027 (jan e fev com PIS/COFINS). "
+        "Ainda depende de referendo do Plenario do STF.",
         "AVISO - Simples Nacional e MEI (ESTIMATIVA MUITO APROXIMADA): no Simples Nacional, "
         "PIS/COFINS, ICMS e ISS estao todos embutidos no DAS e nao sao apurados separadamente. "
         "O simulador modela esses tributos como se fossem independentes, o que superestima a "
         "carga atual e distorce a comparacao com o regime novo. Optantes do Simples Nacional e "
-        "MEI entram no novo sistema a partir de 2027 com regras proprias ainda em regulamentacao "
-        "pelo CGIBS. Use os resultados como referencia de ordem de grandeza, nunca como base "
+        "MEI recolhem IBS/CBS no DAS a partir de 2027 (ou pelo regime regular, por opcao), "
+        "com as tabelas da Res. CGSN 196/2026.Use os resultados como referencia de ordem de grandeza, nunca como base "
         "de decisao tributaria.",
         "AVISO - Creditos de IBS/CBS: o modelo de nao-cumulatividade (creditos) do IBS/CBS "
         "nao foi modelado nesta versao. Empresas com cadeias de credito podem ter carga "
